@@ -32,7 +32,7 @@ from google import genai
 from google.genai import types
 
 IST = timezone(timedelta(hours=5, minutes=30))
-MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
 MAX_IPOS = int(os.getenv("MAX_IPOS", "12"))
 INCLUDE_SME = os.getenv("INCLUDE_SME", "1") == "1"
 PAUSE_SECONDS = 4  # free-tier rate limit se bachne ke liye calls ke beech gap
