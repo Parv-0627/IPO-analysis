@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="hi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>IPO Analysis</title>
+<style>
+  :root{
+    --bg:#f6f7f9; --card:#fff; --text:#1a1d23; --muted:#6a7280; --line:#e4e7ec;
+    --green:#0f9d58; --green-bg:#e6f6ee; --amber:#b7791f; --amber-bg:#fdf3dc;
+    --red:#d93025; --red-bg:#fde8e6; --blue:#1a56db;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{
+      --bg:#0f1115; --card:#181b21; --text:#eceef2; --muted:#98a1b0; --line:#2a2f38;
+      --green:#34c27a; --green-bg:#12301f; --amber:#e8b04a; --amber-bg:#352a10;
+      --red:#ff6b61; --red-bg:#3a1714; --blue:#6ea0ff;
+    }
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  .wrap{max-width:1000px;margin:0 auto;padding:20px 16px 60px}
+  h1{font-size:24px;margin:0 0 4px}
+  .sub{color:var(--muted);font-size:13px}
+  .today{background:var(--card);border:1px solid var(--line);border-left:4px solid var(--blue);
+         border-radius:10px;padding:14px 16px;margin:18px 0}
+  .today b{color:var(--blue)}
+  .tabs{display:flex;gap:8px;flex-wrap:wrap;margin:16px 0}
+  .tab{border:1px solid var(--line);background:var(--card);color:var(--text);padding:6px 14px;
+       border-radius:999px;cursor:pointer;font-size:13px}
+  .tab.on{background:var(--text);color:var(--bg);border-color:var(--text)}
+  .grid{display:grid;gap:14px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px}
+  .head{display:flex;justify-content:space-between;gap:12px;align-items:flex-start}
+  .name{font-size:17px;font-weight:600;margin:0}
+  .meta{color:var(--muted);font-size:13px;margin-top:2px}
+  .badge{padding:4px 12px;border-radius:999px;font-size:13px;font-weight:600;white-space:nowrap}
+  .Profitable{background:var(--green-bg);color:var(--green)}
+  .Medium{background:var(--amber-bg);color:var(--amber)}
+  .Risky{background:var(--red-bg);color:var(--red)}
+  .NA{background:var(--line);color:var(--muted)}
+  .pill{display:inline-block;font-size:11px;padding:2px 8px;border-radius:6px;background:var(--line);
+        color:var(--muted);margin-right:6px}
+  .pill.hot{background:var(--blue);color:#fff}
+  .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin:14px 0}
+  .stat{background:var(--bg);border-radius:8px;padding:8px 10px}
+  .stat .l{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.03em}
+  .stat .v{font-size:16px;font-weight:600}
+  .pos{color:var(--green)} .neg{color:var(--red)}
+  .reason{margin:8px 0}
+  details{margin-top:8px;font-size:14px}
+  summary{cursor:pointer;color:var(--blue)}
+  ul{margin:6px 0 6px 18px;padding:0}
+  .cols{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  @media(max-width:640px){.cols{grid-template-columns:1fr}}
+  .src a{color:var(--blue);font-size:12px;margin-right:10px}
+  .foot{margin-top:28px;font-size:12px;color:var(--muted);border-top:1px solid var(--line);padding-top:14px}
+  .empty{padding:40px;text-align:center;color:var(--muted)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>📈 IPO Analysis</h1>
+  <div class="sub" id="updated">Data load ho raha hai...</div>
+
+  <div class="today" id="today" hidden></div>
+
+  <div class="tabs" id="tabs"></div>
+  <div class="grid" id="list"></div>
+
+  <div class="foot" id="disclaimer"></div>
+</div>
+
+<script>
+const VERDICT_HI = {Profitable:"✅ Profitable", Medium:"⚠️ Medium", Risky:"🔴 Risky"};
+const STATUS_HI  = {open:"Open", upcoming:"Upcoming", closed:"Closed", listed:"Listed"};
+const FILTERS = [["all","Sab"],["open","Open"],["upcoming","Upcoming"],["closed","Closed"],["listed","Listed"]];
+let DATA = null, filter = "all";
+
+// AI se aaya text hai -> hamesha escape karo
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const has = v => v !== null && v !== undefined;
+const fmt = (v, suffix="", prefix="") => has(v) ? prefix + Number(v).toLocaleString("en-IN", {maximumFractionDigits:2}) + suffix : "—";
+const safeUrl = u => /^https?:\/\//i.test(u) ? u : "#";
+
+function statBox(label, value, cls=""){
+  return `<div class="stat"><div class="l">${esc(label)}</div><div class="v ${cls}">${value}</div></div>`;
+}
+
+function card(ipo){
+  const a = ipo.analysis;
+  const verdict = a?.verdict;
+  const badge = verdict
+    ? `<span class="badge ${esc(verdict)}">${VERDICT_HI[verdict] || esc(verdict)}</span>`
+    : `<span class="badge NA">Analysis nahi mila</span>`;
+
+  const pills = [
+    ipo.closes_today ? `<span class="pill hot">Aaj last date</span>` : "",
+    `<span class="pill">${esc(ipo.segment || "")}</span>`,
+    `<span class="pill">${esc(STATUS_HI[ipo.status] || ipo.status)}</span>`,
+    a?.sector ? `<span class="pill">${esc(a.sector)}</span>` : "",
+    ipo.stale ? `<span class="pill">purana data</span>` : ""
+  ].join("");
+
+  const dates = [
+    ipo.open_date && `Open: ${esc(ipo.open_date)}`,
+    ipo.close_date && `Close: ${esc(ipo.close_date)}`,
+    ipo.listing_date && `Listing: ${esc(ipo.listing_date)}`,
+    ipo.price_band && `Price band: ₹${esc(ipo.price_band)}`
+  ].filter(Boolean).join(" · ");
+
+  let body = "";
+  if (a){
+    const g = a.gmp_rupees;
+    const gcls = has(g) ? (g > 0 ? "pos" : g < 0 ? "neg" : "") : "";
+    const gtxt = has(g) ? `₹${fmt(g)}${has(a.gmp_percent) ? ` (${fmt(a.gmp_percent,"%")})` : ""}` : "—";
+    body += `<div class="stats">
+      ${statBox("GMP", gtxt, gcls)}
+      ${statBox("Issue size", fmt(a.issue_size_cr," Cr","₹"))}
+      ${statBox("Total debt", fmt(a.total_debt_cr," Cr","₹"))}
+      ${statBox("Debt / Equity", fmt(a.debt_to_equity))}
+      ${statBox("Revenue", fmt(a.revenue_cr," Cr","₹"))}
+      ${statBox("Profit (PAT)", fmt(a.pat_cr," Cr","₹"), has(a.pat_cr) && a.pat_cr < 0 ? "neg" : "")}
+      ${statBox("P/E (industry)", has(a.pe_ratio) ? `${fmt(a.pe_ratio)} (${fmt(a.industry_pe)})` : "—")}
+      ${statBox("Subscription", fmt(a.subscription_times,"x"))}
+    </div>`;
+    body += `<div class="reason">${esc(a.verdict_reason || "")}</div>`;
+    body += `<details><summary>Company details, positives &amp; risks</summary>
+      <p>${esc(a.about || "")}</p>
+      ${a.use_of_proceeds ? `<p><b>Paisa kahan lagega:</b> ${esc(a.use_of_proceeds)}</p>` : ""}
+      <div class="cols">
+        <div><b>👍 Positives</b><ul>${(a.positives||[]).map(x=>`<li>${esc(x)}</li>`).join("") || "<li>—</li>"}</ul></div>
+        <div><b>⚠️ Risks</b><ul>${(a.risks||[]).map(x=>`<li>${esc(x)}</li>`).join("") || "<li>—</li>"}</ul></div>
+      </div>
+      <div class="meta">Confidence: ${esc(a.confidence)} · GMP as of: ${esc(a.gmp_as_of || "pata nahi")}</div>
+      <div class="src">${(a.sources||[]).map(s=>`<a href="${esc(safeUrl(s.url))}" target="_blank" rel="noopener noreferrer">${esc(s.title)}</a>`).join("")}</div>
+    </details>`;
+  }
+
+  return `<article class="card">
+    <div class="head">
+      <div><h2 class="name">${esc(ipo.name)}</h2><div class="meta">${dates}</div><div style="margin-top:6px">${pills}</div></div>
+      ${badge}
+    </div>${body}</article>`;
+}
+
+function render(){
+  const list = document.getElementById("list");
+  const items = DATA.ipos.filter(i => filter === "all" || i.status === filter);
+  list.innerHTML = items.length ? items.map(card).join("") : `<div class="empty">Is category me abhi koi IPO nahi hai.</div>`;
+  document.getElementById("tabs").innerHTML = FILTERS.map(([k,l]) =>
+    `<button class="tab ${k===filter?"on":""}" data-k="${k}">${l}</button>`).join("");
+  document.querySelectorAll(".tab").forEach(b => b.onclick = () => { filter = b.dataset.k; render(); });
+}
+
+fetch("data/ipos.json", {cache:"no-store"})
+  .then(r => { if(!r.ok) throw new Error(r.status); return r.json(); })
+  .then(d => {
+    DATA = d;
+    document.getElementById("updated").textContent =
+      "Last update: " + new Date(d.updated_at).toLocaleString("en-IN", {dateStyle:"medium", timeStyle:"short"});
+    const t = document.getElementById("today");
+    t.hidden = false;
+    t.innerHTML = d.closing_today.length
+      ? `📅 <b>Aaj last date:</b> ${d.closing_today.map(esc).join(", ")}`
+      : `📅 Aaj kisi IPO ki last date nahi hai.`;
+    document.getElementById("disclaimer").textContent = d.disclaimer || "";
+    render();
+  })
+  .catch(() => {
+    document.getElementById("updated").textContent = "Data nahi mila — pehle update_ipo.py chalao.";
+  });
+</script>
+</body>
+</html>
